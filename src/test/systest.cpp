@@ -817,11 +817,19 @@ TEST_CASE("preserve dates") {
     clean();
     pick("a");
     md(in + "/d");
-    CHECK(set_date(s2w(in + "/a"), 946684800'000));
-    CHECK(set_date(s2w(in + "/d"), 946684800'000));
+#ifdef _WIN32
+    constexpr time_ms_t modified = 946684800'000;
+#else
+    constexpr time_ms_t modified = 946684800'321;
+#endif
+    REQUIRE(set_date(s2w(in + "/a"), modified));
+    REQUIRE(set_date(s2w(in + "/d"), modified));
+    CHECK(get_date(s2w(in + "/a")).second == modified);
     ex("-m1", in, full);
     ex("-R1", full, out);
     cmp();
+    CHECK(get_date(s2w(out + "/a")).second == modified);
+    CHECK(get_date(s2w(out + "/d")).second == modified);
 }
 
 TEST_CASE("absolute paths") {

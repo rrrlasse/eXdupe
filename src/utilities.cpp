@@ -180,8 +180,8 @@ void replace_stdstr(std::string &str, const std::string &oldStr, const std::stri
 
 bool set_date(const STRING &file, time_ms_t date) {
     time_t t = date / 1000;
-    tm *timeInfo = gmtime(&t);
 #ifdef _WIN32
+    tm *timeInfo = gmtime(&t);
     FILETIME ft;
 
     // Fill SYSTEMTIME structure
@@ -213,21 +213,14 @@ bool set_date(const STRING &file, time_ms_t date) {
     return b;
 
 #else
-    if(fs::is_symlink(file)) {
-        struct timespec times[2];
-        times[0].tv_sec = times[1].tv_sec = t;
-        times[0].tv_nsec = times[1].tv_nsec = 0;
-        int r = utimensat(AT_FDCWD, file.c_str(), times, AT_SYMLINK_NOFOLLOW);
-        return r == 0;
+    auto milliseconds = date % 1000;
+    if (milliseconds < 0) {
+        --t;
+        milliseconds += 1000;
     }
-    else {
-        struct utimbuf Time;
-        timeInfo->tm_year -= 1900;
-        Time.actime = t;
-        Time.modtime = t;
-        int r = utime(file.c_str(), &Time);
-        return r == 0;
-    }
+    const timespec timestamp{t, static_cast<long>(milliseconds * 1000000)};
+    const timespec times[] = {timestamp, timestamp};
+    return utimensat(AT_FDCWD, file.c_str(), times, AT_SYMLINK_NOFOLLOW) == 0;
 
 #endif
 }
@@ -340,13 +333,18 @@ pair<time_ms_t, time_ms_t> get_date(const STRING &file) {
     return {static_cast<time_ms_t>((created.QuadPart - 116444736000000000ull) / 10000ull), static_cast<time_ms_t>((modified.QuadPart - 116444736000000000ull) / 10000ull)};
 #else
     struct stat attrib;
-
-    if (is_symlink(file)) {
-        lstat(file.c_str(), &attrib);
-    } else {
-        stat(file.c_str(), &attrib);
+    const int status = is_symlink(file) ? lstat(file.c_str(), &attrib) : stat(file.c_str(), &attrib);
+    if (status != 0) {
+        return {};
     }
-    return {attrib.st_ctime * 1000, attrib.st_mtime * 1000};
+    const auto milliseconds = [](const timespec &time) {
+        return static_cast<time_ms_t>(time.tv_sec) * 1000 + time.tv_nsec / 1000000;
+    };
+#ifdef __APPLE__
+    return {milliseconds(attrib.st_ctimespec), milliseconds(attrib.st_mtimespec)};
+#else
+    return {milliseconds(attrib.st_ctim), milliseconds(attrib.st_mtim)};
+#endif
 #endif
 }
 
